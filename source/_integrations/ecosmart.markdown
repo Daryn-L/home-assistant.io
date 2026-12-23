@@ -13,6 +13,12 @@ The **ecosmart** {% term integration %} brings that price into Home Assistant, s
 
 ecosmart publishes the price signal. It never controls your inverter, battery, or charger.
 
+## Use cases
+
+- Run an electric vehicle charger, hot water cylinder, or pool pump when the wholesale price drops below a threshold.
+- Pause high-draw appliances or alert the household during a wholesale price spike.
+- Read the upcoming price schedule with the `ecosmart.get_forecasts` action to plan battery charging or heating ahead of time.
+
 ## Prerequisites
 
 You need an ecosmart electricity account with at least one connected property, and an API key that you create yourself.
@@ -58,6 +64,91 @@ Every device carries one sensor. It reports cents per kWh including <abbr title=
   - **Description**: The wholesale price at your grid exit point right now.
 
 {% include integrations/actions.md %}
+
+## Examples
+
+Replace `sensor.0000123456ab123_spot_price` with your own spot price sensor entity ID, and replace `<device_id>` with the device ID of your connection point.
+
+### Turn on a switch when the spot price is low
+
+This automation turns on a smart switch (for example, a hot water relay or pool pump) when the spot price drops below 10 c/kWh.
+
+{% details "Example YAML configuration" %}
+
+```yaml
+alias: "Run load when ecosmart spot price is low"
+description: "Turn on a switch when the wholesale price drops below 10 c/kWh."
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.0000123456ab123_spot_price
+    below: 10
+actions:
+  - action: switch.turn_on
+    target:
+      entity_id: switch.hot_water_boost
+```
+
+{% enddetails %}
+
+### Send a notification during a price spike
+
+This automation sends a notification when the spot price stays above 40 c/kWh for five minutes.
+
+{% details "Example YAML configuration" %}
+
+```yaml
+alias: "Notify on ecosmart price spike"
+description: "Send a notification when the wholesale price stays above 40 c/kWh."
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.0000123456ab123_spot_price
+    above: 40
+    for:
+      minutes: 5
+actions:
+  - action: notify.send_message
+    target:
+      entity_id: notify.my_device
+    data:
+      title: "High electricity price"
+      message: >
+        The ecosmart spot price is {{ states('sensor.0000123456ab123_spot_price') }} c/kWh.
+```
+
+{% enddetails %}
+
+### Check the cheapest upcoming half hour
+
+This automation fetches the price forecast every 30 minutes and sends a notification if any upcoming half hour is forecast below 5 c/kWh.
+
+{% details "Example YAML configuration" %}
+
+```yaml
+alias: "Alert on cheap ecosmart forecast"
+description: "Fetch the forecast every 30 minutes and alert if a cheap half hour is coming."
+triggers:
+  - trigger: time_pattern
+    minutes: "/30"
+actions:
+  - action: ecosmart.get_forecasts
+    data:
+      device_id: "<device_id>"
+    response_variable: forecast
+  - condition: template
+    value_template: >
+      {{ forecast.forecasts | length > 0
+         and (forecast.forecasts | map(attribute='price') | min) < 5 }}
+  - action: notify.send_message
+    target:
+      entity_id: notify.my_device
+    data:
+      title: "Cheap power ahead"
+      message: >
+        {% set cheapest = forecast.forecasts | sort(attribute='price') | first %}
+        Lowest forecast price is {{ cheapest.price | round(2) }} c/kWh at {{ cheapest.start_time | as_timestamp | timestamp_custom('%H:%M') }}.
+```
+
+{% enddetails %}
 
 ## Data updates
 
