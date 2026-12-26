@@ -9,15 +9,13 @@ related:
 
 [ecosmart](https://www.ecosmart.co.nz/) is a New Zealand electricity retailer that passes the half-hourly wholesale (spot) price of electricity straight through to its customers.
 
-The **ecosmart** {% term integration %} brings that price into Home Assistant, so you can move consumption into the cheap half hours.
+The **ecosmart** {% term integration %} brings that price into Home Assistant, so you can move consumption into the cheap half hours. For example, you can:
+
+- Turn on the water heater, the pool pump, or an electric vehicle charger when electricity is cheap.
+- Get a message when the price spikes, so you can run the clothes dryer later.
+- Look up the cheapest upcoming half hour, so you know when to charge a battery or run the dishwasher.
 
 ecosmart publishes the price signal. It never controls your inverter, battery, or charger.
-
-## Use cases
-
-- Run an electric vehicle charger, hot water cylinder, or pool pump when the wholesale price drops below a threshold.
-- Pause high-draw appliances or alert the household during a wholesale price spike.
-- Read the upcoming price schedule with the `ecosmart.get_forecasts` action to plan battery charging or heating ahead of time.
 
 ## Prerequisites
 
@@ -65,88 +63,120 @@ Every device carries one sensor. It reports cents per kWh including <abbr title=
 
 {% include integrations/actions.md %}
 
-## Examples
+## ecosmart automation examples
 
-Replace `sensor.0000123456ab123_spot_price` with your own spot price sensor entity ID, and replace `<device_id>` with the device ID of your connection point.
+Use the spot price to run appliances when electricity is cheap, and the price forecast to plan ahead. Create an automation in {% my automations title="**Settings** > **Automations & scenes**" %} using one of the following examples.
 
-### Turn on a switch when the spot price is low
+{% include docs/paste_yaml_tip.md %}
 
-This automation turns on a smart switch (for example, a hot water relay or pool pump) when the spot price drops below 10 c/kWh.
+### Automation: Turn on the water heater when electricity is cheap
 
-{% details "Example YAML configuration" %}
+Heat water when the spot price drops below 10 cents per kWh. The same automation works for a pool pump or any other device on a switch. It runs at the moment the price drops below that level, and it doesn't turn the switch off when the price rises again.
 
-```yaml
-alias: "Run load when ecosmart spot price is low"
-description: "Turn on a switch when the wholesale price drops below 10 c/kWh."
-triggers:
-  - trigger: numeric_state
-    entity_id: sensor.0000123456ab123_spot_price
-    below: 10
-actions:
-  - action: switch.turn_on
-    target:
-      entity_id: switch.hot_water_boost
-```
+- **Trigger**: Numeric state crossed threshold
+  - **Entity**: Spot price (`sensor.0000123456ab123_spot_price`)
+  - **Below**: `10`
+- **Action**: Turn on switch
+  - **Target**: Water heater (`switch.water_heater`)
 
-{% enddetails %}
+{% details "YAML example for turning on the water heater when electricity is cheap" %}
 
-### Send a notification during a price spike
+Replace `sensor.0000123456ab123_spot_price` with the entity ID of your spot price sensor, and `switch.water_heater` with the entity ID of your switch.
 
-This automation sends a notification when the spot price stays above 40 c/kWh for five minutes.
-
-{% details "Example YAML configuration" %}
-
-```yaml
-alias: "Notify on ecosmart price spike"
-description: "Send a notification when the wholesale price stays above 40 c/kWh."
-triggers:
-  - trigger: numeric_state
-    entity_id: sensor.0000123456ab123_spot_price
-    above: 40
-    for:
-      minutes: 5
-actions:
-  - action: notify.send_message
-    target:
-      entity_id: notify.my_device
-    data:
-      title: "High electricity price"
-      message: >
-        The ecosmart spot price is {{ states('sensor.0000123456ab123_spot_price') }} c/kWh.
-```
+{% example %}
+automation: |
+  alias: "Turn on the water heater when electricity is cheap"
+  triggers:
+    - trigger: numeric_state
+      entity_id: sensor.0000123456ab123_spot_price
+      below: 10
+  actions:
+    - action: switch.turn_on
+      target:
+        entity_id: switch.water_heater
+{% endexample %}
 
 {% enddetails %}
 
-### Check the cheapest upcoming half hour
+### Automation: Send a notification when the price spikes
 
-This automation fetches the price forecast every 30 minutes and sends a notification if any upcoming half hour is forecast below 5 c/kWh.
+Get a message when the spot price stays above 40 cents per kWh for 10 minutes, so you can run the clothes dryer later. A single short spike doesn't send a message.
 
-{% details "Example YAML configuration" %}
+- **Trigger**: Numeric state crossed threshold
+  - **Entity**: Spot price (`sensor.0000123456ab123_spot_price`)
+  - **Above**: `40`
+  - **For**: 10 minutes
+- **Action**: Send a notification message
+  - **Target**: My Device (`notify.my_device`)
+  - **Message**: {% raw %}`The spot price is {{ states('sensor.0000123456ab123_spot_price') }} c/kWh.`{% endraw %}
 
-```yaml
-alias: "Alert on cheap ecosmart forecast"
-description: "Fetch the forecast every 30 minutes and alert if a cheap half hour is coming."
-triggers:
-  - trigger: time_pattern
-    minutes: "/30"
-actions:
-  - action: ecosmart.get_forecasts
-    data:
-      device_id: "<device_id>"
-    response_variable: forecast
-  - condition: template
-    value_template: >
-      {{ forecast.forecasts | length > 0
-         and (forecast.forecasts | map(attribute='price') | min) < 5 }}
-  - action: notify.send_message
-    target:
-      entity_id: notify.my_device
-    data:
-      title: "Cheap power ahead"
-      message: >
-        {% set cheapest = forecast.forecasts | sort(attribute='price') | first %}
-        Lowest forecast price is {{ cheapest.price | round(2) }} c/kWh at {{ cheapest.start_time | as_timestamp | timestamp_custom('%H:%M') }}.
-```
+{% details "YAML example for a price spike notification" %}
+
+Replace `sensor.0000123456ab123_spot_price` with the entity ID of your spot price sensor, and `notify.my_device` with your own notification entity.
+
+{% example %}
+automation: |
+  alias: "Send a notification when the price spikes"
+  triggers:
+    - trigger: numeric_state
+      entity_id: sensor.0000123456ab123_spot_price
+      above: 40
+      for:
+        minutes: 10
+  actions:
+    - action: notify.send_message
+      target:
+        entity_id: notify.my_device
+      data:
+        message: >
+          The spot price is
+          {{ states('sensor.0000123456ab123_spot_price') }} c/kWh.
+{% endexample %}
+
+{% enddetails %}
+
+### Automation: Send the cheapest half hour every evening
+
+Get a message every evening with the cheapest half hour in the price forecast, so you know when to charge a battery or run the dishwasher. No message is sent if no forecast is published. Add the condition under **Then do**, between the two actions, because it uses the forecast.
+
+- **Trigger**: Time
+  - **At**: `18:00`
+- **Action**: ecosmart: Get price forecast
+  - **Connection point**: Your connection point
+  - **Response variable**: `forecast`
+- **Condition**: Template
+  - **Value template**: {% raw %}`{{ forecast.forecasts | count > 0 }}`{% endraw %}
+- **Action**: Send a notification message
+  - **Target**: My Device (`notify.my_device`)
+  - **Message**: The start and price of the cheapest half hour, using the template from the YAML example
+
+{% details "YAML example for sending the cheapest half hour" %}
+
+Replace `YOUR_DEVICE_ID` with the device ID of your connection point, and `notify.my_device` with your own notification entity. The easiest way to get the device ID is to pick the connection point in the visual editor and then switch to YAML.
+
+{% example %}
+automation: |
+  alias: "Send the cheapest half hour every evening"
+  triggers:
+    - trigger: time
+      at: "18:00:00"
+  actions:
+    - action: ecosmart.get_forecasts
+      data:
+        device_id: YOUR_DEVICE_ID
+      response_variable: forecast
+    - condition: template
+      value_template: "{{ forecast.forecasts | count > 0 }}"
+    - action: notify.send_message
+      target:
+        entity_id: notify.my_device
+      data:
+        message: >
+          {% set cheapest = forecast.forecasts | min(attribute='price') %}
+          {% set start = cheapest.start_time | as_datetime | as_local %}
+          The cheapest half hour starts on {{ start.strftime('%A at %H:%M') }}
+          and is forecast at {{ cheapest.price | round(1) }} c/kWh.
+{% endexample %}
 
 {% enddetails %}
 
